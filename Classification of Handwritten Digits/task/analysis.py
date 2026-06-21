@@ -10,200 +10,273 @@ from sklearn.neighbors import KNeighborsClassifier
 from sklearn.tree import DecisionTreeClassifier
 from sklearn.linear_model import LogisticRegression
 from sklearn.ensemble import RandomForestClassifier
+from sklearn.naive_bayes import GaussianNB
 
 from sklearn.metrics import accuracy_score
 
 
-# --------------------------------------------------
-# Data preprocessing objects
-# --------------------------------------------------
+# ==================================================
+# Data Loading
+# ==================================================
 
-normalizer = Normalizer(norm='l1')
-standardizer = StandardScaler()
+def load_mnist():
+    """
+    Load MNIST and flatten images.
+    """
+    (x, y), _ = tf.keras.datasets.mnist.load_data()
 
+    x = x.reshape(x.shape[0], -1)
 
-# --------------------------------------------------
-# Load MNIST dataset
-# --------------------------------------------------
-
-(x, y), _ = tf.keras.datasets.mnist.load_data()
-
-x = x[:6000]
-y = y[:6000]
-
-# Flatten each 28x28 image into a 784-dimensional feature vector
-x = x.reshape(x.shape[0], -1)
-
-
-# --------------------------------------------------
-# Train-test split
-# --------------------------------------------------
-
-x_train, x_test, y_train, y_test = train_test_split(
-    x,
-    y,
-    test_size=0.30,
-    random_state=40
-)
+    return train_test_split(
+        x,
+        y,
+        test_size=0.30,
+        random_state=40
+    )
 
 
-# --------------------------------------------------
-# Feature scaling
-# --------------------------------------------------
-# 1. Normalize each sample using the L1 norm.
-# 2. Standardize features to zero mean and unit variance.
-# Logistic Regression typically benefits significantly
-# from standardized features.
+# ==================================================
+# Data Preprocessing
+# ==================================================
 
-x_train_norm = normalizer.fit_transform(x_train)
-x_test_norm = normalizer.transform(x_test)
+def preprocess_data(x_train, x_test):
+    """
+    Create normalized and standardized versions
+    of the dataset.
+    """
 
-x_train_std = standardizer.fit_transform(x_train)
-x_test_std = standardizer.transform(x_test)
+    normalizer = Normalizer(norm="l1")
+    standardizer = StandardScaler()
 
+    # Normalized data
+    x_train_norm = normalizer.fit_transform(x_train)
+    x_test_norm = normalizer.transform(x_test)
 
-# --------------------------------------------------
-# Model definitions
-# --------------------------------------------------
+    # Standardized data
+    x_train_std = standardizer.fit_transform(x_train)
+    x_test_std = standardizer.transform(x_test)
 
-kn = KNeighborsClassifier()
-
-dt = DecisionTreeClassifier(
-    random_state=40
-)
-
-lr = LogisticRegression(
-    solver='lbfgs',
-    max_iter=5000,
-    random_state=40
-)
-
-rf = RandomForestClassifier(
-    random_state=40
-)
+    return {
+        "raw": (x_train, x_test),
+        "normalized": (x_train_norm, x_test_norm),
+        "standardized": (x_train_std, x_test_std)
+    }
 
 
-# --------------------------------------------------
-# Hyperparameter grids
-# --------------------------------------------------
+# ==================================================
+# Hyperparameter Grids
+# ==================================================
 
-kn_params = {
-    'n_neighbors': [3, 4],
-    'weights': ['uniform', 'distance'],
-    'algorithm': ['auto', 'brute']
-}
+def get_param_grids():
+    """
+    Return hyperparameter grids for all models.
+    """
 
-dt_params = {
-    'criterion': ['gini', 'entropy'],
-    'max_depth': [10, 20, 30, None],
-    'min_samples_split': [2, 5, 10]
-}
+    return {
 
-lr_params = {
-    'C': [0.01, 0.1, 1, 10],
-    'solver': ['lbfgs', 'saga']
-}
+        "KNN": {
+            "n_neighbors": [3, 4],
+            "weights": ["uniform", "distance"],
+            "algorithm": ["auto", "brute"]
+        },
 
-rf_params = {
-    'n_estimators': [300, 500],
-    'max_features': ['sqrt', 'log2'],
-    'class_weight': ['balanced', 'balanced_subsample']
-}
+        "Decision Tree": {
+            "criterion": ["gini", "entropy"],
+            "max_depth": [10, 20, 30, None],
+            "min_samples_split": [2, 5, 10]
+        },
 
+        "Logistic Regression": {
+            "C": [0.01, 0.1, 1, 10],
+            "solver": ["lbfgs", "saga"],
+            "max_iter": 5000
+        },
 
-# --------------------------------------------------
-# K-Nearest Neighbors
-# --------------------------------------------------
+        "Random Forest": {
+            "n_estimators": [300, 500],
+            "max_features": ["sqrt", "log2"],
+            "class_weight": [
+                "balanced",
+                "balanced_subsample"
+            ]
+        },
 
-kn_search = GridSearchCV(
-    estimator=kn,
-    param_grid=kn_params,
-    scoring='accuracy',
-    n_jobs=-1,
-    cv=5,
-    refit=True
-)
-
-kn_search.fit(x_train_norm, y_train)
-
-print('K-Nearest Neighbors')
-print('Best estimator:', kn_search.best_estimator_)
-
-y_pred = kn_search.predict(x_test_norm)
-
-print('Accuracy:', accuracy_score(y_test, y_pred))
-print()
+        "Gaussian NB": {
+            "var_smoothing": [
+                1e-12,
+                1e-9,
+                1e-6,
+                1e-3
+            ]
+        }
+    }
 
 
-# --------------------------------------------------
-# Decision Tree
-# --------------------------------------------------
+# ==================================================
+# Model Evaluation
+# ==================================================
 
-dt_search = GridSearchCV(
-    estimator=dt,
-    param_grid=dt_params,
-    scoring='accuracy',
-    n_jobs=-1,
-    cv=5,
-    refit=True
-)
+def evaluate_model(
+    name,
+    estimator,
+    param_grid,
+    X_train,
+    X_test,
+    y_train,
+    y_test,
+    cv=5
+):
+    """
+    Tune hyperparameters using GridSearchCV,
+    evaluate on test data,
+    and return the test accuracy.
+    """
 
-dt_search.fit(x_train_norm, y_train)
+    search = GridSearchCV(
+        estimator=estimator,
+        param_grid=param_grid,
+        scoring="accuracy",
+        cv=cv,
+        n_jobs=-1,
+        refit=True
+    )
 
-print('Decision Tree')
-print('Best estimator:', dt_search.best_estimator_)
+    search.fit(X_train, y_train)
 
-y_pred = dt_search.predict(x_test_norm)
+    y_pred = search.predict(X_test)
 
-print('Accuracy:', accuracy_score(y_test, y_pred))
-print()
+    accuracy = accuracy_score(y_test, y_pred)
 
+    print("=" * 60)
+    print(name)
+    print("=" * 60)
+    print("Best estimator:")
+    print(search.best_estimator_)
+    print(f"\nBest CV score : {search.best_score_:.4f}")
+    print(f"Test accuracy : {accuracy:.4f}")
+    print()
 
-# --------------------------------------------------
-# Logistic Regression
-# --------------------------------------------------
-# Uses standardized data because gradient-based
-# optimization performs better when features are
-# on a comparable scale.
-
-lr_search = GridSearchCV(
-    estimator=lr,
-    param_grid=lr_params,
-    scoring='accuracy',
-    n_jobs=-1,
-    cv=5,
-    refit=True
-)
-
-lr_search.fit(x_train_std, y_train)
-
-print('Logistic Regression')
-print('Best estimator:', lr_search.best_estimator_)
-
-y_pred = lr_search.predict(x_test_std)
-
-print('Accuracy:', accuracy_score(y_test, y_pred))
-print()
+    return accuracy
 
 
-# --------------------------------------------------
-# Random Forest
-# --------------------------------------------------
+# ==================================================
+# Main Program
+# ==================================================
 
-rf_search = GridSearchCV(
-    estimator=rf,
-    param_grid=rf_params,
-    scoring='accuracy',
-    n_jobs=-1,
-    cv=5,
-    refit=True
-)
+def main():
 
-rf_search.fit(x_train_norm, y_train)
+    # Load data
+    x_train, x_test, y_train, y_test = load_mnist()
 
-print('Random Forest')
-print('Best estimator:', rf_search.best_estimator_)
+    # Create preprocessed datasets
+    datasets = preprocess_data(
+        x_train,
+        x_test
+    )
 
-y_pred = rf_search.predict(x_test_norm)
+    # Parameter grids
+    param_grids = get_param_grids()
 
-print('Accuracy:', accuracy_score(y_test, y_pred))
+    # Models and preprocessing strategy
+    experiments = [
+
+        (
+            "KNN",
+            KNeighborsClassifier(),
+            param_grids["KNN"],
+            "normalized"
+        ),
+
+        (
+            "Decision Tree",
+            DecisionTreeClassifier(
+                random_state=40
+            ),
+            param_grids["Decision Tree"],
+            "raw"
+        ),
+
+        (
+            "Logistic Regression",
+            LogisticRegression(
+                max_iter=1000,
+                random_state=40
+            ),
+            param_grids["Logistic Regression"],
+            "standardized"
+        ),
+
+        (
+            "Random Forest",
+            RandomForestClassifier(
+                random_state=40
+            ),
+            param_grids["Random Forest"],
+            "raw"
+        ),
+
+        (
+            "Gaussian NB",
+            GaussianNB(),
+            param_grids["Gaussian NB"],
+            "raw"
+        )
+    ]
+
+    results = {}
+
+    for (
+        name,
+        model,
+        params,
+        dataset_name
+    ) in experiments:
+
+        X_train, X_test = datasets[
+            dataset_name
+        ]
+
+        accuracy = evaluate_model(
+            name=name,
+            estimator=model,
+            param_grid=params,
+            X_train=X_train,
+            X_test=X_test,
+            y_train=y_train,
+            y_test=y_test
+        )
+
+        results[name] = accuracy
+
+    # ==============================================
+    # Ranking
+    # ==============================================
+
+    print("\nMODEL RANKING")
+    print("=" * 60)
+
+    ranked_results = sorted(
+        results.items(),
+        key=lambda item: item[1],
+        reverse=True
+    )
+
+    for rank, (name, score) in enumerate(
+        ranked_results,
+        start=1
+    ):
+        print(
+            f"{rank}. "
+            f"{name:<20} "
+            f"{score:.4f}"
+        )
+
+    print("\nBest model:")
+    print(
+        f"{ranked_results[0][0]} "
+        f"({ranked_results[0][1]:.4f})"
+    )
+
+
+if __name__ == "__main__":
+    main()
